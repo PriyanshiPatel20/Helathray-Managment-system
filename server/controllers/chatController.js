@@ -287,9 +287,10 @@ ${specialtyList}
 INSTRUCTIONS:
 1. CONVERSATION CONTEXT:
    - Remember and consider the recent conversation history above so you can answer follow-up questions accurately.
-2. SHORT LENGTH CONSTRAINT:
-   - Your "reply" MUST BE SHORT: STRICTLY MAXIMUM 30 WORDS (1 to 2 brief sentences).
-   - Do NOT write lengthy explanations. Give direct, empathetic advice and recommend consulting the appropriate specialist concisely.
+2. RESPONSE LENGTH AND SAFETY:
+   - Keep routine replies concise, usually within 30 words and 1 to 2 brief sentences.
+   - Exceed 30 words when needed to explain urgent warning signs, immediate safety steps, or important limitations; do not omit safety-critical guidance to meet a word limit.
+   - Give direct, empathetic guidance. Recommend a specialist only when appropriate to the symptoms and available specialties.
 3. SPECIALTY SUGGESTION:
    - If health symptoms, pain, BP, fever, eye, skin, or medical concerns are discussed:
      - Provide brief initial care advice under 30 words.

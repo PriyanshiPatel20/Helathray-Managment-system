@@ -366,15 +366,17 @@ CRITICAL RULES:
 - NO markdown
 - NO explanation
 - NO text outside JSON
-- NEVER leave fields empty
-- NEVER use "unknown"
+- Do not invent details to fill a field. If the chat history does not contain the information, state "Not documented in chat history".
+- Distinguish documented facts from possibilities; label any clinical interpretation as tentative when evidence is limited.
+- Do not infer a prescription, vital sign, diagnosis, or risk level that is not supported by the chat history.
+- Use risk_level "NOT_ASSESSED" when the record is insufficient to assess risk. Use an empty red_flags array only when the available information was assessed and no red flags were identified; otherwise state "Not documented in chat history" in the array.
 - Use medically accurate clinical language
 
 You MUST return:
 {
   "symptoms": "string",
   "diagnosis": "string",
-  "risk_level": "LOW | MEDIUM | HIGH | CRITICAL",
+  "risk_level": "LOW | MEDIUM | HIGH | CRITICAL | NOT_ASSESSED (use NOT_ASSESSED when the chat history is insufficient)",
   "vitals": "string",
   "prescription": "string",
   "red_flags": ["string"],
@@ -419,19 +421,19 @@ ${conversation || "No chat history"}
     }
 
     const asStr = (val, fallback = "") => (typeof val === "string" ? val : val != null ? String(val) : fallback);
-    const ALLOWED_RISKS = new Set(["LOW", "MEDIUM", "HIGH", "CRITICAL"]);
-    const rawRisk = asStr(parsedReport.risk_level, "MEDIUM").toUpperCase();
+    const ALLOWED_RISKS = new Set(["LOW", "MEDIUM", "HIGH", "CRITICAL", "NOT_ASSESSED"]);
+    const rawRisk = asStr(parsedReport.risk_level, "NOT_ASSESSED").toUpperCase();
     const report = {
       symptoms: asStr(parsedReport.symptoms, "Not specified"),
       diagnosis: asStr(parsedReport.diagnosis, "Clinical evaluation required"),
-      risk_level: ALLOWED_RISKS.has(rawRisk) ? rawRisk : "MEDIUM",
+      risk_level: ALLOWED_RISKS.has(rawRisk) ? rawRisk : "NOT_ASSESSED",
       vitals: asStr(parsedReport.vitals, "Not recorded"),
-      prescription: asStr(parsedReport.prescription, "As advised by physician"),
+      prescription: asStr(parsedReport.prescription, "Not documented in chat history"),
       red_flags: Array.isArray(parsedReport.red_flags)
         ? parsedReport.red_flags.map((item) => asStr(item)).filter(Boolean).slice(0, 20)
         : [],
-      recommendations: asStr(parsedReport.recommendations, "Follow up as scheduled"),
-      notes: asStr(parsedReport.notes, ""),
+      recommendations: asStr(parsedReport.recommendations, "Not documented in chat history"),
+      notes: asStr(parsedReport.notes, "Not documented in chat history"),
     };
 
     // SAVE INTO DATABASE
