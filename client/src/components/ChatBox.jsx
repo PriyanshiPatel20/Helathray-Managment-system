@@ -150,7 +150,7 @@ export default function ChatBox() {
   };
 
   const loadChatSlots = async (doctor, date) => {
-    setSlotInfo({ loading: true, loaded: false, error: false, booked: [], slots: [], hasOpdSchedules: false });
+    setSlotInfo({ loading: true, loaded: false, error: false, booked: [], slots: [], hasOpdSchedules: false, holiday: null });
     setSelectedTime("");
     try {
       const res = await API.get("/patient-appointments/booked-slots", {
@@ -163,9 +163,10 @@ export default function ChatBox() {
         booked: res.data?.bookedSlots || [],
         slots: res.data?.availableSlots ?? res.data?.shiftSlots ?? [],
         hasOpdSchedules: Boolean(res.data?.hasOpdSchedules),
+        holiday: res.data?.holiday || null,
       });
     } catch {
-      setSlotInfo({ loading: false, loaded: false, error: true, booked: [], slots: [], hasOpdSchedules: false });
+      setSlotInfo({ loading: false, loaded: false, error: true, booked: [], slots: [], hasOpdSchedules: false, holiday: null });
       toast.error("Could not load available appointment times.");
     }
   };
@@ -378,6 +379,7 @@ export default function ChatBox() {
                                 !isSlotPastForToday(selectedDate, slot.value)
                               );
                               return (
+                                <>
                                 <CustomSelect
                                   value={selectedTime}
                                   disabled={slotInfo.loading || !slotInfo.loaded || slotInfo.error || availableSlots.length === 0}
@@ -385,6 +387,8 @@ export default function ChatBox() {
                                   placeholder={
                                     slotInfo.loading
                                       ? "Loading OPD slots..."
+                                      : slotInfo.holiday?.message
+                                      ? slotInfo.holiday.message
                                       : slotInfo.error
                                       ? "Availability unavailable"
                                       : !slotInfo.loaded
@@ -403,6 +407,8 @@ export default function ChatBox() {
                                     </option>
                                   ))}
                                 </CustomSelect>
+                                  {slotInfo.holiday?.message && <small role="status" className="chat-holiday-message">{slotInfo.holiday.message}</small>}
+                                </>
                               );
                             })()}
                           </div>

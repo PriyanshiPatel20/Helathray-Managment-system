@@ -80,6 +80,7 @@ export default function PatientDoctors() {
   const [modalBookedSlots, setModalBookedSlots] = useState([]);
   const [modalShiftSlots, setModalShiftSlots] = useState([]);
   const [modalHasOpd, setModalHasOpd] = useState(false);
+  const [modalHolidayMessage, setModalHolidayMessage] = useState("");
   const [cardSlotsMap, setCardSlotsMap] = useState({});
   const [loadingModalSlots, setLoadingModalSlots] = useState(false);
   const [isSubmittingModal, setIsSubmittingModal] = useState(false);
@@ -88,7 +89,7 @@ export default function PatientDoctors() {
     if (!doctorId || !dateStr) return;
     setCardSlotsMap((prev) => ({
       ...prev,
-      [doctorId]: { ...(prev[doctorId] || {}), loading: true },
+      [doctorId]: { ...(prev[doctorId] || {}), loading: true, holiday: null },
     }));
     try {
       const res = await API.get(`/patient-appointments/booked-slots?doctorId=${doctorId}&date=${dateStr}`);
@@ -99,6 +100,7 @@ export default function PatientDoctors() {
           bookedSlots: res.data?.bookedSlots || [],
           hasOpdSchedules: Boolean(res.data?.hasOpdSchedules),
           shiftSlots: Array.isArray(res.data?.shiftSlots) ? res.data.shiftSlots : [],
+          holiday: res.data?.holiday || null,
         },
       }));
     } catch {
@@ -114,16 +116,19 @@ export default function PatientDoctors() {
       setModalBookedSlots([]);
       setModalShiftSlots([]);
       setModalHasOpd(false);
+      setModalHolidayMessage("");
       return;
     }
     let isCancelled = false;
     setLoadingModalSlots(true);
+    setModalHolidayMessage("");
     API.get(`/patient-appointments/booked-slots?doctorId=${modalDoctor.id}&date=${modalDate}`)
       .then((res) => {
         if (!isCancelled) {
           setModalBookedSlots(res.data?.bookedSlots || []);
           setModalHasOpd(Boolean(res.data?.hasOpdSchedules));
           setModalShiftSlots(Array.isArray(res.data?.shiftSlots) ? res.data.shiftSlots : []);
+          setModalHolidayMessage(res.data?.holiday?.message || "");
         }
       })
       .catch((err) => {
@@ -132,6 +137,7 @@ export default function PatientDoctors() {
           setModalBookedSlots([]);
           setModalShiftSlots([]);
           setModalHasOpd(false);
+          setModalHolidayMessage("");
         }
       })
       .finally(() => {
@@ -1220,40 +1226,45 @@ export default function PatientDoctors() {
                             : generateDoctorSlots(d.timing);
                           const cardBooked = cardSlotInfo?.bookedSlots || [];
                           return (
-                            <CustomSelect
-                              value={selectedTime}
-                              onChange={(e) =>
-                                setSelectedTimes({ ...selectedTimes, [d.id]: e.target.value })
-                              }
-                              disabled={isDoctorBooked}
-                            >
-                              <option value="">
-                                {cardSlotInfo?.loading
-                                  ? "-- Loading OPD Slots... --"
-                                  : cardSlotInfo?.hasOpdSchedules && slotsForCard.length === 0
-                                  ? "-- No OPD Shift on This Day --"
-                                  : "-- Choose Time Slot --"}
-                              </option>
-                              {slotsForCard.map((slot) => {
-                                const isBooked =
-                                  cardBooked.includes(slot.value) || cardBooked.includes(slot.label);
-                                const isPast = cardDate ? isSlotPastForToday(cardDate, slot.value) : false;
-                                const isFull = Boolean(slot.shiftFull);
-                                const disabled = isBooked || isPast || isFull;
-                                const note = isBooked
-                                  ? " (Booked)"
-                                  : isFull
-                                  ? " (Shift Full)"
-                                  : isPast
-                                  ? " (Passed)"
-                                  : "";
-                                return (
-                                  <option key={slot.value} value={slot.value} disabled={disabled}>
-                                    {slot.label} - {slot.shiftName || `${slot.period} Slot`}{note}
-                                  </option>
-                                );
-                              })}
-                            </CustomSelect>
+                            <>
+                              <CustomSelect
+                                value={selectedTime}
+                                onChange={(e) =>
+                                  setSelectedTimes({ ...selectedTimes, [d.id]: e.target.value })
+                                }
+                                disabled={isDoctorBooked || Boolean(cardSlotInfo?.holiday?.message)}
+                              >
+                                <option value="">
+                                  {cardSlotInfo?.holiday?.message
+                                    ? `-- Holiday: ${cardSlotInfo.holiday.message} --`
+                                    : cardSlotInfo?.loading
+                                    ? "-- Loading OPD Slots... --"
+                                    : cardSlotInfo?.hasOpdSchedules && slotsForCard.length === 0
+                                    ? "-- No OPD Shift on This Day --"
+                                    : "-- Choose Time Slot --"}
+                                </option>
+                                {slotsForCard.map((slot) => {
+                                  const isBooked =
+                                    cardBooked.includes(slot.value) || cardBooked.includes(slot.label);
+                                  const isPast = cardDate ? isSlotPastForToday(cardDate, slot.value) : false;
+                                  const isFull = Boolean(slot.shiftFull);
+                                  const disabled = isBooked || isPast || isFull;
+                                  const note = isBooked
+                                    ? " (Booked)"
+                                    : isFull
+                                    ? " (Shift Full)"
+                                    : isPast
+                                    ? " (Passed)"
+                                    : "";
+                                  return (
+                                    <option key={slot.value} value={slot.value} disabled={disabled}>
+                                      {slot.label} - {slot.shiftName || `${slot.period} Slot`}{note}
+                                    </option>
+                                  );
+                                })}
+                              </CustomSelect>
+                              {cardSlotInfo?.holiday?.message && <small role="status" className={tw("pd-holiday-message")}>{cardSlotInfo.holiday.message}</small>}
+                            </>
                           );
                         })()}
                       </div>
@@ -1517,10 +1528,12 @@ export default function PatientDoctors() {
                   <CustomSelect
                     value={modalTime}
                     onChange={(e) => setModalTime(e.target.value)}
-                    disabled={isSubmittingModal}
+                    disabled={isSubmittingModal || Boolean(modalHolidayMessage)}
                   >
                     <option value="">
-                      {loadingModalSlots
+                      {modalHolidayMessage
+                        ? `-- Holiday: ${modalHolidayMessage} --`
+                        : loadingModalSlots
                         ? "-- Checking Doctor Availability... --"
                         : modalHasOpd && modalShiftSlots.length === 0
                         ? "-- No OPD Shift Scheduled on This Day --"
@@ -1550,6 +1563,7 @@ export default function PatientDoctors() {
                       );
                     })}
                   </CustomSelect>
+                  {modalHolidayMessage && <small role="status" className={tw("pd-holiday-message")}>{modalHolidayMessage}</small>}
                 </div>
                 )}
               </div>
@@ -1573,9 +1587,9 @@ export default function PatientDoctors() {
                 type="button"
                 className={tw("modal-save-btn")}
                 onClick={handleModalConfirm}
-                disabled={isSubmittingModal}
+                disabled={isSubmittingModal || Boolean(modalHolidayMessage)}
               >
-                {isSubmittingModal ? "Booking..." : (
+                {modalHolidayMessage ? "OPD Holiday" : isSubmittingModal ? "Booking..." : (
                   <>
                     <FaCalendarCheck /> Confirm Appointment
                   </>

@@ -51,6 +51,7 @@ export default function Appointments() {
   const [bookedSlots, setBookedSlots] = useState([]);
   const [shiftSlots, setShiftSlots] = useState([]);
   const [hasOpdSchedules, setHasOpdSchedules] = useState(false);
+  const [holidayMessage, setHolidayMessage] = useState("");
   const [loadingSlots, setLoadingSlots] = useState(false);
 
   // Reschedule / Cancel State (Admin & Doctor)
@@ -60,6 +61,7 @@ export default function Appointments() {
   const [rescheduleBookedSlots, setRescheduleBookedSlots] = useState([]);
   const [rescheduleShiftSlots, setRescheduleShiftSlots] = useState([]);
   const [rescheduleHasOpd, setRescheduleHasOpd] = useState(false);
+  const [rescheduleHolidayMessage, setRescheduleHolidayMessage] = useState("");
   const [loadingRescheduleSlots, setLoadingRescheduleSlots] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
 
@@ -193,17 +195,20 @@ export default function Appointments() {
       setBookedSlots([]);
       setShiftSlots([]);
       setHasOpdSchedules(false);
+      setHolidayMessage("");
       return;
     }
 
     let isCancelled = false;
     setLoadingSlots(true);
+    setHolidayMessage("");
     API.get(`/patient-appointments/booked-slots?doctorId=${form.doctorId}&date=${form.date}`)
       .then((res) => {
         if (!isCancelled) {
           setBookedSlots(res.data?.bookedSlots || []);
           setHasOpdSchedules(Boolean(res.data?.hasOpdSchedules));
           setShiftSlots(Array.isArray(res.data?.shiftSlots) ? res.data.shiftSlots : []);
+          setHolidayMessage(res.data?.holiday?.message || "");
         }
       })
       .catch((err) => {
@@ -212,6 +217,7 @@ export default function Appointments() {
           setBookedSlots([]);
           setShiftSlots([]);
           setHasOpdSchedules(false);
+          setHolidayMessage("");
         }
       })
       .finally(() => {
@@ -282,16 +288,19 @@ export default function Appointments() {
       setRescheduleBookedSlots([]);
       setRescheduleShiftSlots([]);
       setRescheduleHasOpd(false);
+      setRescheduleHolidayMessage("");
       return;
     }
     let cancelled = false;
     setLoadingRescheduleSlots(true);
+    setRescheduleHolidayMessage("");
     API.get(`/patient-appointments/booked-slots?doctorId=${rescheduleAppt.doctorId}&date=${rescheduleDate}`)
       .then((res) => {
         if (!cancelled) {
           setRescheduleBookedSlots(res.data?.bookedSlots || []);
           setRescheduleHasOpd(Boolean(res.data?.hasOpdSchedules));
           setRescheduleShiftSlots(Array.isArray(res.data?.shiftSlots) ? res.data.shiftSlots : []);
+          setRescheduleHolidayMessage(res.data?.holiday?.message || "");
         }
       })
       .catch(() => {
@@ -299,6 +308,7 @@ export default function Appointments() {
           setRescheduleBookedSlots([]);
           setRescheduleShiftSlots([]);
           setRescheduleHasOpd(false);
+          setRescheduleHolidayMessage("");
         }
       })
       .finally(() => {
@@ -582,6 +592,7 @@ export default function Appointments() {
               <BsClock /> Time Slot
             </label>
             {form.doctorId ? (
+              <>
               <CustomSelect
                 className={tw("appt-form-input")}
                 value={form.time}
@@ -593,11 +604,13 @@ export default function Appointments() {
                 <option value="">
                   {loadingSlots
                     ? "-- Checking OPD Availability... --"
+                    : holidayMessage
+                    ? `-- Holiday: ${holidayMessage} --`
                     : hasOpdSchedules && dynamicDoctorSlots.length === 0
                     ? "-- No OPD Shift Scheduled on This Day --"
                     : "-- Choose OPD Time Slot --"}
                 </option>
-                {dynamicDoctorSlots.map((slot) => {
+                {!holidayMessage && dynamicDoctorSlots.map((slot) => {
                   const isSlotBooked =
                     bookedSlots.includes(slot.value) ||
                     bookedSlots.includes(slot.label);
@@ -621,6 +634,8 @@ export default function Appointments() {
                   );
                 })}
               </CustomSelect>
+              {holidayMessage && <small role="status" className={tw("appt-holiday-message")}>{holidayMessage}</small>}
+              </>
             ) : (
               <input
                 type="time"
@@ -892,6 +907,8 @@ export default function Appointments() {
                 <label>New Time Slot</label>
                 {loadingRescheduleSlots ? (
                   <p className={tw("appt-cell-muted")}>Loading available slots...</p>
+                ) : rescheduleHolidayMessage ? (
+                  <p role="status" className={tw("appt-cell-muted appt-holiday-message")}>{rescheduleHolidayMessage}</p>
                 ) : rescheduleSlots.length === 0 ? (
                   <p className={tw("appt-cell-muted")}>No OPD shift scheduled on this day.</p>
                 ) : (

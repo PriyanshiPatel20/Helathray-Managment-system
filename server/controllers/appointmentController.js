@@ -2,6 +2,7 @@ import prisma from "../prisma/client.js";
 import { processReminders } from "../utils/reminderCron.js";
 import { validateAppointmentDateTime, normalizeTimeTo24Hour } from "../utils/dateTimeValidator.js";
 import { validateAgainstOpdSchedule } from "../utils/opdValidator.js";
+import { findOpdHolidayForDoctor, getHolidayPatientMessage } from "../utils/opdHoliday.js";
 import { idOrUuidWhere } from "../utils/resolveId.js";
 import { encrypt } from "../utils/cryptoUtil.js";
 import { sendEmail } from "../utils/sendEmail.js";
@@ -64,6 +65,9 @@ export const createAppointment = async (req, res) => {
 
     const normalizedTime = normalizeTimeTo24Hour(time);
     const requestedBookingType = String(req.body.bookingType || "ONLINE").toUpperCase() === "WALK_IN" ? "WALK_IN" : "ONLINE";
+    const holiday = await findOpdHolidayForDoctor(prisma, numericDoctorId, date);
+    if (holiday) return res.status(409).json({ error: getHolidayPatientMessage(holiday), holiday: true });
+
     const opdCheck = await validateAgainstOpdSchedule(prisma, {
       doctorId: numericDoctorId,
       date,
@@ -81,6 +85,8 @@ export const createAppointment = async (req, res) => {
 
     // Atomically check slot availability and create appointment inside a transaction (prevents TOCTOU double-booking)
     const appointment = await prisma.$transaction(async (tx) => {
+      const holidayInsideTransaction = await findOpdHolidayForDoctor(tx, numericDoctorId, date);
+      if (holidayInsideTransaction) return { holidayMessage: getHolidayPatientMessage(holidayInsideTransaction) };
       if (normalizedTime || time) {
         const slotTaken = await tx.appointment.findFirst({
           where: {
@@ -118,8 +124,11 @@ export const createAppointment = async (req, res) => {
 
     if (!appointment) {
       return res.status(409).json({
-        error: "This time slot is already booked for this doctor. Please choose a different date or time.",
+        error: "This date or time is unavailable. Please refresh and choose another slot.",
       });
+    }
+    if (appointment.holidayMessage) {
+      return res.status(409).json({ error: appointment.holidayMessage, holiday: true });
     }
 
     // If the patient was previously DISCHARGED, reactivate their status to ACTIVE
@@ -609,6 +618,9 @@ export const rescheduleAppointment = async (req, res) => {
     }
 
     const normalizedTime = normalizeTimeTo24Hour(time);
+    const holiday = await findOpdHolidayForDoctor(prisma, existing.doctorId, date);
+    if (holiday) return res.status(409).json({ error: getHolidayPatientMessage(holiday), holiday: true });
+
     const opdRescheduleCheck = await validateAgainstOpdSchedule(prisma, {
       doctorId: existing.doctorId,
       date,
@@ -625,6 +637,9 @@ export const rescheduleAppointment = async (req, res) => {
     dayEnd.setUTCHours(23, 59, 59, 999);
 
     const transactionResult = await prisma.$transaction(async (tx) => {
+      const holidayInsideTransaction = await findOpdHolidayForDoctor(tx, existing.doctorId, date);
+      if (holidayInsideTransaction) return { kind: "holiday", error: getHolidayPatientMessage(holidayInsideTransaction) };
+
       const isPatientReschedule = (req.user?.role || "").toLowerCase() === "patient";
 
       if (isPatientReschedule) {
@@ -719,6 +734,9 @@ export const rescheduleAppointment = async (req, res) => {
       return res.status(409).json({
         error: "This time slot is already booked for this doctor. Please choose a different date or time.",
       });
+    }
+    if (transactionResult.kind === "holiday") {
+      return res.status(409).json({ error: transactionResult.error, holiday: true });
     }
 
     const updated = transactionResult.appointment;

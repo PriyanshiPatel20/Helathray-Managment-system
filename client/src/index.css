@@ -4087,6 +4087,25 @@ td button.btn.booked {
   gap: 4px;
   width: 100%;
   box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chat-input-field .cs-select-wrap {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chat-holiday-message {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  color: #b45309;
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .chat-input-label {

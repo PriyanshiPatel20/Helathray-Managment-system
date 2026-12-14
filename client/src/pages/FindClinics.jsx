@@ -67,6 +67,7 @@ export default function FindClinics() {
   const [bookedSlots, setBookedSlots] = useState([]);
   const [shiftSlots, setShiftSlots] = useState([]);
   const [hasOpdSchedules, setHasOpdSchedules] = useState(false);
+  const [holidayMessage, setHolidayMessage] = useState("");
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -85,12 +86,14 @@ export default function FindClinics() {
       setBookedSlots([]);
       setShiftSlots([]);
       setHasOpdSchedules(false);
+      setHolidayMessage("");
       return;
     }
 
     const docId = activeClinic.doctorId || activeClinic.id;
     let isCancelled = false;
     setLoadingSlots(true);
+    setHolidayMessage("");
 
     API.get(`/patient-appointments/booked-slots?doctorId=${docId}&date=${bookingDate}`)
       .then((res) => {
@@ -98,6 +101,7 @@ export default function FindClinics() {
           setBookedSlots(res.data?.bookedSlots || []);
           setHasOpdSchedules(Boolean(res.data?.hasOpdSchedules));
           setShiftSlots(Array.isArray(res.data?.shiftSlots) ? res.data.shiftSlots : []);
+          setHolidayMessage(res.data?.holiday?.message || "");
         }
       })
       .catch((err) => {
@@ -106,6 +110,7 @@ export default function FindClinics() {
           setBookedSlots([]);
           setShiftSlots([]);
           setHasOpdSchedules(false);
+          setHolidayMessage("");
         }
       })
       .finally(() => {
@@ -604,10 +609,13 @@ export default function FindClinics() {
                     <label>Select Time Slot</label>
                     <CustomSelect
                       value={bookingTime}
+                      disabled={Boolean(holidayMessage)}
                       onChange={(e) => setBookingTime(e.target.value)}
                     >
                       <option value="">
-                        {loadingSlots
+                        {holidayMessage
+                          ? `-- Holiday: ${holidayMessage} --`
+                          : loadingSlots
                           ? "-- Checking Doctor Availability... --"
                           : hasOpdSchedules && dynamicSlots.length === 0
                           ? "-- No OPD Shift Scheduled on This Day --"
@@ -639,6 +647,7 @@ export default function FindClinics() {
                     </CustomSelect>
                   </div>
                   )}
+                  {holidayMessage && <div role="status" className={tw("opd-booking-holiday-message")}>{holidayMessage}</div>}
                 </div>
               </div>
             </div>
@@ -656,9 +665,9 @@ export default function FindClinics() {
                 type="button"
                 className={tw("modal-save-btn")}
                 onClick={handleBookAppointment}
-                disabled={isSubmitting}
+                disabled={isSubmitting || Boolean(holidayMessage)}
               >
-                {isSubmitting ? "Confirming Slot..." : "Confirm & Book In-Clinic Visit"}
+                {holidayMessage ? "OPD Holiday" : isSubmitting ? "Confirming Slot..." : "Confirm & Book In-Clinic Visit"}
               </button>
             </div>
           </div>

@@ -1,5 +1,6 @@
 import prisma from "../prisma/client.js";
 import { getDoctorAndMembership } from "./organizationController.js";
+import { parseHolidayDate } from "../utils/opdHoliday.js";
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ALLOWED_DAYS = ["ALL", "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
@@ -387,6 +388,177 @@ export const deleteOpdSchedule = async (req, res) => {
   } catch (error) {
     console.error("deleteOpdSchedule error:", error.message);
     res.status(500).json({ error: "Failed to delete OPD schedule" });
+  }
+};
+
+export const getOpdHolidays = async (req, res) => {
+  try {
+    const { doctor, membership } = await getDoctorAndMembership(Number(req.user?.id));
+    if (!doctor) return res.status(404).json({ error: "Doctor profile not found" });
+    if (membership && membership.status !== "APPROVED") {
+      return res.status(403).json({ error: "Approved clinic membership is required to manage OPD holidays." });
+    }
+
+    const organizationIds = [...new Set([
+      ...(doctor.organizationId ? [doctor.organizationId] : []),
+      ...(doctor.orgMemberships || []).filter((m) => m.status === "APPROVED").map((m) => m.organizationId),
+    ])];
+    const departmentIds = [...new Set((doctor.orgMemberships || [])
+      .filter((m) => m.status === "APPROVED")
+      .map((m) => m.departmentId)
+      .filter(Boolean))];
+    const isOrgAdmin = membership?.status === "APPROVED" && membership.role === "ORG_ADMIN";
+
+    const holidays = await prisma.opdHoliday.findMany({
+      where: {
+        OR: [
+          { scope: "DOCTOR", doctorId: doctor.id },
+          ...(organizationIds.length ? [{ scope: "ORGANIZATION", organizationId: { in: organizationIds } }] : []),
+          ...(departmentIds.length ? [{ scope: "DEPARTMENT", departmentId: { in: departmentIds } }] : []),
+          ...(isOrgAdmin ? [{ organizationId: membership.organizationId }] : []),
+        ],
+      },
+      include: {
+        doctor: { select: { id: true, name: true } },
+        department: { select: { id: true, name: true } },
+      },
+      orderBy: [{ date: "asc" }, { createdAt: "desc" }],
+    });
+    res.json(holidays);
+  } catch (error) {
+    console.error("getOpdHolidays error:", error.message);
+    res.status(500).json({ error: "Failed to fetch OPD holidays" });
+  }
+};
+
+export const createOpdHoliday = async (req, res) => {
+  try {
+    const { doctor, membership } = await getDoctorAndMembership(Number(req.user?.id));
+    if (!doctor) return res.status(404).json({ error: "Doctor profile not found" });
+    if (membership && membership.status !== "APPROVED") {
+      return res.status(403).json({ error: "Approved clinic membership is required to manage OPD holidays." });
+    }
+
+    const date = parseHolidayDate(req.body.date);
+    if (!date) return res.status(400).json({ error: "Select a valid holiday date (YYYY-MM-DD)." });
+
+    const scope = String(req.body.scope || "doctor").toLowerCase();
+    const isOrgAdmin = membership?.status === "APPROVED" && membership.role === "ORG_ADMIN";
+    let organizationId = null;
+    let departmentId = null;
+    let doctorId = null;
+
+    if (scope === "organization") {
+      if (!isOrgAdmin) return res.status(403).json({ error: "Only Organization Admins can set organization-wide holidays." });
+      organizationId = membership.organizationId;
+    } else if (scope === "department") {
+      if (!isOrgAdmin) return res.status(403).json({ error: "Only Organization Admins can set department-wide holidays." });
+      departmentId = Number(req.body.departmentId);
+      const department = await prisma.department.findFirst({ where: { id: departmentId, organizationId: membership.organizationId } });
+      if (!department) return res.status(400).json({ error: "Select a department in your organization." });
+      organizationId = membership.organizationId;
+    } else if (scope === "doctor") {
+      doctorId = Number(req.body.doctorId || doctor.id);
+      if (!Number.isInteger(doctorId) || doctorId <= 0 || (doctorId !== doctor.id && !isOrgAdmin)) {
+        return res.status(403).json({ error: "You can only set holidays for yourself unless you are an Organization Admin." });
+      }
+      const targetDoctor = await prisma.doctor.findUnique({
+        where: { id: doctorId },
+        select: { id: true, organizationId: true, orgMemberships: { where: { status: "APPROVED" }, select: { organizationId: true } } },
+      });
+      if (!targetDoctor) return res.status(404).json({ error: "Doctor not found." });
+      organizationId = targetDoctor.orgMemberships.find((m) => m.organizationId === membership?.organizationId)?.organizationId || targetDoctor.organizationId || null;
+      if (isOrgAdmin && !targetDoctor.orgMemberships.some((m) => m.organizationId === membership.organizationId) && targetDoctor.organizationId !== membership.organizationId) {
+        return res.status(400).json({ error: "Select a doctor in your organization." });
+      }
+    } else {
+      return res.status(400).json({ error: "Invalid holiday scope." });
+    }
+
+    const title = String(req.body.title || "OPD Holiday").trim();
+    const message = String(req.body.message || "OPD is closed on this date. Appointments are unavailable.").trim();
+    if (title.length < 2 || title.length > 100) return res.status(400).json({ error: "Holiday name must be between 2 and 100 characters." });
+    if (message.length < 5 || message.length > 255) return res.status(400).json({ error: "Patient message must be between 5 and 255 characters." });
+
+    const existing = await prisma.opdHoliday.findFirst({
+      where: { scope: scope.toUpperCase(), date, organizationId, departmentId, doctorId },
+      select: { id: true },
+    });
+    if (existing) {
+      return res.status(409).json({ error: "A holiday already exists for this scope and date." });
+    }
+
+    const holiday = await prisma.opdHoliday.create({
+      data: { scope: scope.toUpperCase(), organizationId, departmentId, doctorId, date, title, message },
+      include: { doctor: { select: { id: true, name: true } }, department: { select: { id: true, name: true } } },
+    });
+    res.status(201).json(holiday);
+  } catch (error) {
+    console.error("createOpdHoliday error:", error.message);
+    res.status(500).json({ error: "Failed to create OPD holiday" });
+  }
+};
+
+export const updateOpdHoliday = async (req, res) => {
+  try {
+    const { doctor, membership } = await getDoctorAndMembership(Number(req.user?.id));
+    if (!doctor) return res.status(404).json({ error: "Doctor profile not found" });
+    if (membership && membership.status !== "APPROVED") {
+      return res.status(403).json({ error: "Approved clinic membership is required to manage OPD holidays." });
+    }
+
+    const holiday = await prisma.opdHoliday.findUnique({ where: { id: Number(req.params.id) } });
+    if (!holiday) return res.status(404).json({ error: "OPD holiday not found" });
+    const isOrgAdmin = membership?.status === "APPROVED" && membership.role === "ORG_ADMIN" && holiday.organizationId === membership.organizationId;
+    const isOwner = holiday.doctorId === doctor.id;
+    if (!isOrgAdmin && !isOwner) return res.status(403).json({ error: "Access denied. You cannot edit this OPD holiday." });
+
+    const date = parseHolidayDate(req.body.date);
+    if (!date) return res.status(400).json({ error: "Select a valid holiday date (YYYY-MM-DD)." });
+    const title = String(req.body.title || "").trim();
+    const message = String(req.body.message || "").trim();
+    if (title.length < 2 || title.length > 100) return res.status(400).json({ error: "Holiday name must be between 2 and 100 characters." });
+    if (message.length < 5 || message.length > 255) return res.status(400).json({ error: "Patient message must be between 5 and 255 characters." });
+
+    const duplicate = await prisma.opdHoliday.findFirst({
+      where: {
+        id: { not: holiday.id },
+        scope: holiday.scope,
+        date,
+        organizationId: holiday.organizationId,
+        departmentId: holiday.departmentId,
+        doctorId: holiday.doctorId,
+      },
+      select: { id: true },
+    });
+    if (duplicate) return res.status(409).json({ error: "A holiday already exists for this scope and date." });
+
+    const updated = await prisma.opdHoliday.update({
+      where: { id: holiday.id },
+      data: { date, title, message },
+      include: { doctor: { select: { id: true, name: true } }, department: { select: { id: true, name: true } } },
+    });
+    res.json(updated);
+  } catch (error) {
+    console.error("updateOpdHoliday error:", error.message);
+    res.status(500).json({ error: "Failed to update OPD holiday" });
+  }
+};
+
+export const deleteOpdHoliday = async (req, res) => {
+  try {
+    const { doctor, membership } = await getDoctorAndMembership(Number(req.user?.id));
+    if (!doctor) return res.status(404).json({ error: "Doctor profile not found" });
+    const holiday = await prisma.opdHoliday.findUnique({ where: { id: Number(req.params.id) } });
+    if (!holiday) return res.status(404).json({ error: "OPD holiday not found" });
+    const isOrgAdmin = membership?.status === "APPROVED" && membership.role === "ORG_ADMIN" && holiday.organizationId === membership.organizationId;
+    const isOwner = holiday.doctorId === doctor.id;
+    if (!isOrgAdmin && !isOwner) return res.status(403).json({ error: "Access denied. You cannot remove this OPD holiday." });
+    await prisma.opdHoliday.delete({ where: { id: holiday.id } });
+    res.json({ message: "OPD holiday removed" });
+  } catch (error) {
+    console.error("deleteOpdHoliday error:", error.message);
+    res.status(500).json({ error: "Failed to delete OPD holiday" });
   }
 };
 

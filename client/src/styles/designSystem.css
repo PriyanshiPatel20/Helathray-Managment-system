@@ -453,9 +453,10 @@ select:focus {
 
 .modal-form-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 18px;
   margin-bottom: 18px;
+  min-width: 0;
 }
 
 .modal-form-field {
@@ -463,6 +464,8 @@ select:focus {
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .modal-form-field.full-span {

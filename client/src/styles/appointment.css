@@ -88,6 +88,10 @@
   padding: 28px 32px;
   margin-bottom: 24px;
   box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  container-type: inline-size;
 }
 
 .appt-form-card-header {
@@ -127,15 +131,86 @@
 
 .appt-form-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 18px;
   margin-bottom: 20px;
+  min-width: 0;
 }
 
 .appt-form-group {
   display: flex;
   flex-direction: column;
   gap: 7px;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.appt-form-group .cs-select-wrap,
+.appt-unified-doc-wrapper,
+.appt-doc-search-single {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.appt-selected-doc-box {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.appt-selected-doc-info {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.appt-selected-doc-name,
+.appt-selected-doc-spec,
+.appt-selected-doc-clinic {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.appt-holiday-message,
+.opd-booking-holiday-message {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin-top: 6px;
+  color: #b45309;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  box-sizing: border-box;
+}
+
+.opd-booking-holiday-message {
+  grid-column: 1 / -1;
+  padding: 12px;
+  border-radius: 8px;
+  background: #fff7ed;
+  font-weight: 700;
+}
+
+@container (max-width: 640px) {
+  .appt-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .appt-form-card {
+    padding: 18px 14px;
+    border-radius: 16px;
+  }
 }
 
 .appt-form-label {

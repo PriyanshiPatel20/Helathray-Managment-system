@@ -74,6 +74,7 @@ model Doctor {
   consultationNotes ConsultationNote[]
   orgMemberships    OrganizationMember[]
   opdSchedules      OpdSchedule[]
+  opdHolidays       OpdHoliday[]
 }
 
 model Appointment {
@@ -234,6 +235,7 @@ model Organization {
   departments  Department[]
   members      OrganizationMember[]
   opdSchedules OpdSchedule[]
+  opdHolidays  OpdHoliday[]
 }
 
 model Department {
@@ -247,6 +249,7 @@ model Department {
 
   members      OrganizationMember[]
   opdSchedules OpdSchedule[]
+  opdHolidays  OpdHoliday[]
 }
 
 model OrganizationMember {
@@ -289,6 +292,27 @@ model OpdSchedule {
   isActive            Boolean      @default(true)
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
+}
+
+model OpdHoliday {
+  id             Int          @id @default(autoincrement())
+  organizationId Int?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  departmentId   Int?
+  department     Department?  @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  doctorId       Int?
+  doctor         Doctor?      @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  scope          String       @default("DOCTOR") // DOCTOR | DEPARTMENT | ORGANIZATION
+  date           DateTime     @db.Date
+  title          String       @default("OPD Holiday")
+  message        String       @default("OPD is closed on this date. Appointments are unavailable.") @db.VarChar(255)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([date])
+  @@index([doctorId, date])
+  @@index([departmentId, date])
+  @@index([organizationId, date])
 }
 
 model PasswordResetOtp {

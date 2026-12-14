@@ -612,6 +612,8 @@
   display: flex;
   flex-direction: column;
   gap: 22px;
+  min-width: 0;
+  container-type: inline-size;
 }
 
 .pd-doctor-card {
@@ -917,6 +919,8 @@
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+  width: 100%;
+  max-width: 100%;
 }
 
 .pd-slot-label {
@@ -951,6 +955,44 @@
   transition: all 0.18s ease;
   min-height: 42px;
   display: block;
+}
+
+.pd-slot-field .cs-select-wrap {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pd-holiday-message,
+.opd-booking-holiday-message {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin-top: 6px;
+  color: #b45309;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  box-sizing: border-box;
+}
+
+.opd-booking-holiday-message {
+  grid-column: 1 / -1;
+  padding: 12px;
+  border-radius: 8px;
+  background: #fff7ed;
+  font-weight: 700;
+}
+
+@container (max-width: 760px) {
+  .pd-doctor-card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    padding: clamp(14px, 4cqw, 24px);
+  }
 }
 
 .pd-slot-input[type="date"] {

@@ -32,6 +32,7 @@ export default function PatientAppointments() {
   const [rescheduleBookedSlots, setRescheduleBookedSlots] = useState([]);
   const [rescheduleShiftSlots, setRescheduleShiftSlots] = useState([]);
   const [rescheduleHasOpd, setRescheduleHasOpd] = useState(false);
+  const [rescheduleHolidayMessage, setRescheduleHolidayMessage] = useState("");
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
 
@@ -56,16 +57,19 @@ export default function PatientAppointments() {
       setRescheduleBookedSlots([]);
       setRescheduleShiftSlots([]);
       setRescheduleHasOpd(false);
+      setRescheduleHolidayMessage("");
       return;
     }
     let cancelled = false;
     setLoadingSlots(true);
+    setRescheduleHolidayMessage("");
     API.get(`/patient-appointments/booked-slots?doctorId=${rescheduleAppt.doctorId}&date=${rescheduleDate}`)
       .then((res) => {
         if (!cancelled) {
           setRescheduleBookedSlots(res.data?.bookedSlots || []);
           setRescheduleHasOpd(Boolean(res.data?.hasOpdSchedules));
           setRescheduleShiftSlots(Array.isArray(res.data?.shiftSlots) ? res.data.shiftSlots : []);
+          setRescheduleHolidayMessage(res.data?.holiday?.message || "");
         }
       })
       .catch(() => {
@@ -73,6 +77,7 @@ export default function PatientAppointments() {
           setRescheduleBookedSlots([]);
           setRescheduleShiftSlots([]);
           setRescheduleHasOpd(false);
+          setRescheduleHolidayMessage("");
         }
       })
       .finally(() => {
@@ -395,6 +400,8 @@ export default function PatientAppointments() {
                 <label>New Time Slot</label>
                 {loadingSlots ? (
                   <p className={tw("appt-cell-muted")}>Loading available slots...</p>
+                ) : rescheduleHolidayMessage ? (
+                  <p role="status" className={tw("appt-cell-muted appt-holiday-message")}>{rescheduleHolidayMessage}</p>
                 ) : rescheduleSlots.length === 0 ? (
                   <p className={tw("appt-cell-muted")}>No OPD shift scheduled on this day.</p>
                 ) : (

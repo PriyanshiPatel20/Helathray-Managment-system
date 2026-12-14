@@ -50,6 +50,21 @@ export default function OpdManagement() {
   const [loading, setLoading] = useState(true);
   const [orgData, setOrgData] = useState(null);
   const [schedules, setSchedules] = useState([]);
+  const [holidays, setHolidays] = useState([]);
+  const localToday = (() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  })();
+  const [holidayForm, setHolidayForm] = useState({
+    date: localToday,
+    scope: "doctor",
+    doctorId: "",
+    departmentId: "",
+    title: "OPD Holiday",
+    message: "OPD is closed on this date. Appointments are unavailable.",
+  });
+  const [savingHoliday, setSavingHoliday] = useState(false);
+  const [editingHolidayId, setEditingHolidayId] = useState(null);
 
   // Filters
   const [filterDept, setFilterDept] = useState("");
@@ -62,6 +77,8 @@ export default function OpdManagement() {
   const [savingShift, setSavingShift] = useState(false);
   const [deleteConfirmShift, setDeleteConfirmShift] = useState(null);
   const [deleteConfirmDepartment, setDeleteConfirmDepartment] = useState(null);
+  const [deleteConfirmHoliday, setDeleteConfirmHoliday] = useState(null);
+  const [deletingHoliday, setDeletingHoliday] = useState(false);
   const [deletingShift, setDeletingShift] = useState(false);
 
   // Department Form
@@ -72,12 +89,14 @@ export default function OpdManagement() {
   const loadAll = async () => {
     try {
       setLoading(true);
-      const [orgRes, opdRes] = await Promise.all([
+      const [orgRes, opdRes, holidayRes] = await Promise.all([
         API.get("/organizations/my"),
         API.get("/opd/schedules"),
+        API.get("/opd/holidays"),
       ]);
       setOrgData(orgRes.data);
       setSchedules(Array.isArray(opdRes.data) ? opdRes.data : []);
+      setHolidays(Array.isArray(holidayRes.data) ? holidayRes.data : []);
     } catch (err) {
       toast.error(err.response?.data?.error || "Failed to load OPD management data.");
     } finally {
@@ -104,6 +123,7 @@ export default function OpdManagement() {
 
   const approvedMembers = members.filter((m) => m.status === "APPROVED" && m.doctor);
   const approvedDoctors = approvedMembers.map((m) => m.doctor);
+  const isSingleDoctorClinic = Boolean(organization) && isOrgAdmin && approvedDoctors.length === 1;
 
   const getDoctorsForDepartment = (deptId) => {
     if (!deptId) return approvedDoctors;
@@ -179,6 +199,76 @@ export default function OpdManagement() {
       toast.error(err.response?.data?.error || "Failed to save OPD schedule.");
     } finally {
       setSavingShift(false);
+    }
+  };
+
+  const handleSaveHoliday = async (e) => {
+    e.preventDefault();
+    try {
+      setSavingHoliday(true);
+      const effectiveScope = editingHolidayId
+        ? holidayForm.scope
+        : isSingleDoctorClinic
+        ? "organization"
+        : holidayForm.scope;
+      const payload = {
+        ...holidayForm,
+        scope: effectiveScope,
+        doctorId: effectiveScope === "doctor" && holidayForm.doctorId ? Number(holidayForm.doctorId) : undefined,
+        departmentId: effectiveScope === "department" && holidayForm.departmentId ? Number(holidayForm.departmentId) : undefined,
+      };
+      if (editingHolidayId) {
+        await API.put(`/opd/holidays/${editingHolidayId}`, payload);
+        toast.success("OPD holiday updated.");
+        setEditingHolidayId(null);
+      } else {
+        await API.post("/opd/holidays", payload);
+        toast.success("OPD holiday added. New appointments are blocked for this date.");
+      }
+      await loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || "Failed to add OPD holiday.");
+    } finally {
+      setSavingHoliday(false);
+    }
+  };
+
+  const handleEditHoliday = (holiday) => {
+    setEditingHolidayId(holiday.id);
+    setHolidayForm({
+      date: String(holiday.date).slice(0, 10),
+      scope: String(holiday.scope || "DOCTOR").toLowerCase(),
+      doctorId: holiday.doctorId ? String(holiday.doctorId) : "",
+      departmentId: holiday.departmentId ? String(holiday.departmentId) : "",
+      title: holiday.title || "OPD Holiday",
+      message: holiday.message || "OPD is closed on this date. Appointments are unavailable.",
+    });
+  };
+
+  const cancelHolidayEdit = () => {
+    setEditingHolidayId(null);
+    setHolidayForm({
+      date: localToday,
+      scope: "doctor",
+      doctorId: "",
+      departmentId: "",
+      title: "OPD Holiday",
+      message: "OPD is closed on this date. Appointments are unavailable.",
+    });
+  };
+
+  const handleDeleteHoliday = async () => {
+    if (!deleteConfirmHoliday) return;
+    try {
+      setDeletingHoliday(true);
+      await API.delete(`/opd/holidays/${deleteConfirmHoliday.id}`);
+      toast.success("OPD holiday removed.");
+      setDeleteConfirmHoliday(null);
+      await loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.error || "Failed to remove OPD holiday.");
+    } finally {
+      setDeletingHoliday(false);
     }
   };
 
@@ -343,6 +433,14 @@ export default function OpdManagement() {
           <BsCalendar2Check style={{ marginRight: 6 }} />
           OPD Schedules &amp; Shifts ({schedules.length})
         </button>
+        <button
+          type="button"
+          className={tw(`doc-tour-tab-btn ${activeTab === "holidays" ? "active" : ""}`)}
+          onClick={() => setActiveTab("holidays")}
+        >
+          <FaBan style={{ marginRight: 6 }} />
+          Holidays ({holidays.length})
+        </button>
         {organization && canManageMultiOrg && (
           <>
             <button
@@ -491,6 +589,75 @@ export default function OpdManagement() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === "holidays" && (
+        <div className={tw("doctor-card-panel opd-holidays-panel")}>
+          <div style={{ marginBottom: 18 }}>
+            <h2 style={{ fontSize: 18, fontWeight: 800, margin: "0 0 6px" }}>{editingHolidayId ? "Edit OPD Holiday" : "Date-specific OPD Holidays"}</h2>
+            <p style={{ color: "#64748b", fontSize: 13, margin: 0 }}>{editingHolidayId ? "Update the date or patient-facing details. Holiday scope stays the same." : "Appointments cannot be booked on a holiday date. Existing appointments are not cancelled automatically."}</p>
+          </div>
+          <form onSubmit={handleSaveHoliday} className={tw(`opd-holiday-form ${isSingleDoctorClinic || !isOrgAdmin || editingHolidayId ? "opd-holiday-form--simple" : ""}`)}>
+            <div className={tw("modal-form-field opd-holiday-date-field")}>
+              <label>Holiday Date *</label>
+              <input type="date" required min={localToday} value={holidayForm.date} onChange={(e) => setHolidayForm({ ...holidayForm, date: e.target.value })} />
+            </div>
+            {isOrgAdmin && !editingHolidayId && !isSingleDoctorClinic && <div className={tw("modal-form-field opd-holiday-scope-field")}>
+              <label>Holiday Scope *</label>
+              <CustomSelect value={holidayForm.scope} onChange={(e) => setHolidayForm({ ...holidayForm, scope: e.target.value, doctorId: "", departmentId: "" })}>
+                <option value="doctor">Doctor-Wise</option>
+                {departments.length > 0 && <option value="department">Department-Wide</option>}
+                <option value="organization">Entire Organization</option>
+              </CustomSelect>
+            </div>}
+            {isOrgAdmin && !editingHolidayId && !isSingleDoctorClinic && holidayForm.scope === "doctor" && <div className={tw("modal-form-field opd-holiday-doctor-field")}>
+              <label>Doctor *</label>
+              <CustomSelect required value={holidayForm.doctorId || String(currentDoctor?.id || "")} onChange={(e) => setHolidayForm({ ...holidayForm, doctorId: e.target.value })}>
+                {approvedDoctors.map((doc) => <option key={doc.id} value={doc.id}>Dr. {doc.name}</option>)}
+              </CustomSelect>
+            </div>}
+            {isOrgAdmin && !editingHolidayId && !isSingleDoctorClinic && holidayForm.scope === "department" && <div className={tw("modal-form-field opd-holiday-doctor-field")}>
+              <label>Department *</label>
+              <CustomSelect required value={holidayForm.departmentId} onChange={(e) => setHolidayForm({ ...holidayForm, departmentId: e.target.value })}>
+                <option value="">Select department</option>
+                {departments.map((dept) => <option key={dept.id} value={dept.id}>{dept.name}</option>)}
+              </CustomSelect>
+            </div>}
+            <div className={tw("modal-form-field opd-holiday-name-field")}>
+              <label>Holiday Name *</label>
+              <input required minLength={2} maxLength={100} value={holidayForm.title} onChange={(e) => setHolidayForm({ ...holidayForm, title: e.target.value })} />
+            </div>
+            <div className={tw("modal-form-field opd-holiday-message-field")}>
+              <label>Patient Message *</label>
+              <textarea required minLength={5} maxLength={255} rows={2} value={holidayForm.message} onChange={(e) => setHolidayForm({ ...holidayForm, message: e.target.value })} />
+            </div>
+            <div className={tw("opd-holiday-submit")}>
+              {editingHolidayId && <button type="button" className={tw("opd-holiday-cancel")} onClick={cancelHolidayEdit} disabled={savingHoliday}><FaTimes /> Cancel Edit</button>}
+              <button type="submit" className={tw("btn-primary")} disabled={savingHoliday}>{editingHolidayId ? <FaEdit /> : <FaPlus />} {savingHoliday ? "Saving..." : editingHolidayId ? "Save Changes" : "Add Holiday"}</button>
+            </div>
+          </form>
+          {holidays.length === 0 ? <p style={{ color: "#64748b" }}>No holidays added yet.</p> : (
+            <div className={tw("opd-holiday-list")}>
+              {holidays.map((holiday) => {
+                const canManageHoliday = isOrgAdmin || holiday.doctorId === currentDoctor?.id;
+                return <article className={tw("opd-holiday-card")} key={holiday.id}>
+                  <div className={tw("opd-holiday-card-main")}>
+                    <div className={tw("opd-holiday-card-heading")}>
+                      <strong>{holiday.title}</strong>
+                      <span>{String(holiday.date).slice(0, 10)}</span>
+                    </div>
+                    <div className={tw("opd-holiday-scope")}>
+                      Applies to: {holiday.doctor ? `Dr. ${holiday.doctor.name}` : holiday.department?.name || organization?.name || "Organization"}
+                    </div>
+                    <p>{holiday.message}</p>
+                  </div>
+                  {canManageHoliday && <button type="button" className={tw("btn-ghost opd-holiday-edit")} onClick={() => handleEditHoliday(holiday)} title="Edit holiday" aria-label={`Edit ${holiday.title}`}><FaEdit /></button>}
+                  {canManageHoliday && <button type="button" className={tw("btn-danger opd-holiday-delete")} onClick={() => setDeleteConfirmHoliday(holiday)} title="Remove holiday" aria-label={`Remove ${holiday.title}`}><FaTrash /></button>}
+                </article>;
+              })}
             </div>
           )}
         </div>
@@ -932,6 +1099,16 @@ export default function OpdManagement() {
         itemName={deleteConfirmDepartment?.name}
         onCancel={() => setDeleteConfirmDepartment(null)}
         onConfirm={handleDeleteDepartment}
+      />
+      <ConfirmDeleteDialog
+        open={!!deleteConfirmHoliday}
+        title="Remove OPD Holiday?"
+        message="Please confirm before removing this date-specific OPD closure."
+        itemName={deleteConfirmHoliday ? `${deleteConfirmHoliday.title} (${String(deleteConfirmHoliday.date).slice(0, 10)})` : ""}
+        onCancel={() => setDeleteConfirmHoliday(null)}
+        onConfirm={handleDeleteHoliday}
+        busy={deletingHoliday}
+        confirmLabel="Remove Holiday"
       />
     </div>
   );

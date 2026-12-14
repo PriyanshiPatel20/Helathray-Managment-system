@@ -2,6 +2,7 @@ import prisma from "../prisma/client.js";
 import { processReminders } from "../utils/reminderCron.js";
 import { validateAppointmentDateTime, normalizeTimeTo24Hour, isTimeWithinDoctorTiming } from "../utils/dateTimeValidator.js";
 import { validateAgainstOpdSchedule, generateShiftSlotsForDate } from "../utils/opdValidator.js";
+import { findOpdHolidayForDoctor, getHolidayPatientMessage } from "../utils/opdHoliday.js";
 
 // GET BOOKED SLOTS FOR A SPECIFIC DOCTOR AND DATE
 export const getDoctorBookedSlots = async (req, res) => {
@@ -52,7 +53,10 @@ export const getDoctorBookedSlots = async (req, res) => {
       }
     });
 
-    const shiftInfo = await generateShiftSlotsForDate(prisma, numericDoctorId, date);
+    const holiday = await findOpdHolidayForDoctor(prisma, numericDoctorId, date);
+    const shiftInfo = holiday
+      ? { hasAnyOpdSchedule: true, dayCode: null, slots: [] }
+      : await generateShiftSlotsForDate(prisma, numericDoctorId, date);
     const availableShiftSlots = shiftInfo.slots.filter((slot) => {
       const normalizedSlot = normalizeTimeTo24Hour(slot.value);
       return !bookedSet.has(normalizedSlot) && !slot.shiftFull;
@@ -64,6 +68,7 @@ export const getDoctorBookedSlots = async (req, res) => {
       dayOfWeek: shiftInfo.dayCode,
       shiftSlots: shiftInfo.slots,
       availableSlots: availableShiftSlots,
+      holiday: holiday ? { title: holiday.title, message: getHolidayPatientMessage(holiday) } : null,
     });
   } catch (error) {
     console.error("Error fetching doctor booked slots:", error?.message || "Unknown error");
@@ -136,6 +141,11 @@ export const bookAppointmentByPatient = async (req, res) => {
       });
     }
 
+    const holiday = await findOpdHolidayForDoctor(prisma, doctor.id, date);
+    if (holiday) {
+      return res.status(409).json({ error: getHolidayPatientMessage(holiday), holiday: true });
+    }
+
     const opdCheck = await validateAgainstOpdSchedule(prisma, {
       doctorId: Number(doctorId),
       date,
@@ -161,7 +171,16 @@ export const bookAppointmentByPatient = async (req, res) => {
     dayEnd.setUTCHours(23, 59, 59, 999);
 
     const bookingResult = await prisma.$transaction(async (tx) => {
+      const holidayInsideTransaction = await findOpdHolidayForDoctor(tx, doctor.id, date);
+      if (holidayInsideTransaction) {
+        return { conflict: true, error: getHolidayPatientMessage(holidayInsideTransaction), holiday: true };
+      }
+
       if (req.bookingSource === "AI_CHATBOT") {
+        // Serialize chatbot bookings for this patient so concurrent requests
+        // cannot both pass the daily one-booking check.
+        await tx.$queryRaw`SELECT id FROM Patient WHERE id = ${patient.id} FOR UPDATE`;
+
         const chatbotBookingToday = await tx.appointment.findFirst({
           where: {
             patientId: patient.id,
@@ -251,7 +270,7 @@ export const bookAppointmentByPatient = async (req, res) => {
     }, { isolationLevel: "Serializable" });
 
     if (bookingResult.conflict) {
-      return res.status(409).json({ error: bookingResult.error });
+      return res.status(409).json({ error: bookingResult.error, holiday: Boolean(bookingResult.holiday) });
     }
 
     const appointment = bookingResult.appointment;
