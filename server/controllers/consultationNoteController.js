@@ -842,10 +842,14 @@ The current consultation date is ${todayIso}.
 
 RULES:
 - Official, formal medical certificate language.
-- Compute realistic rest duration based on clinical severity (e.g. 2 to 5 days for acute infections/pain).
+- Do NOT independently determine or infer a rest duration from the diagnosis or perceived severity.
+- Use a rest duration only when it is explicitly stated by the doctor in the transcript. Otherwise set rest_days_recommended to "Not specified — doctor review required".
 - rest_from_date MUST be the consultation date (${todayIso}).
-- rest_to_date MUST be the exact end date calculated based on rest_days_recommended (e.g. if rest is 2 days starting ${todayIso}, rest_to_date is the 2nd day).
-- fitness_status must declare the exact date the patient is fit to resume duties (the day following rest_to_date).
+- Calculate rest_to_date only when the doctor explicitly stated a rest duration; otherwise set it to "Not specified — doctor review required".
+- Give a return-to-duty date only when a rest duration was explicitly stated; otherwise set fitness_status to "Not specified — doctor review required".
+- Use YYYY-MM-DD for dates that are known; use the stated review-required text when a date cannot be determined safely.
+- Use only a diagnosis documented in the transcript; otherwise mark it "Not established from transcript — doctor review required". Do not invent examination findings or remarks.
+- Treat the output as a draft for doctor review, not as a finalized or legally validated certificate.
 - Dates MUST use YYYY-MM-DD format.
 - Return ONLY a valid JSON object. No markdown backticks, no prose before or after.
 
@@ -853,16 +857,16 @@ Return this exact JSON structure:
 {
   "templateType": "certificate",
   "patient_name": "${patient?.name || "Patient"}",
-  "illness_diagnosis": "Formal clinical diagnosis of the acute medical condition",
-  "rest_days_recommended": "Recommended duration of rest (e.g. '2 Days', '3 Days', '5 Days')",
+  "illness_diagnosis": "Diagnosis explicitly documented in the transcript, or 'Not established from transcript — doctor review required'",
+  "rest_days_recommended": "Doctor-stated rest duration, or 'Not specified — doctor review required'",
   "rest_from_date": "${todayIso}",
-  "rest_to_date": "End date of medical leave (YYYY-MM-DD calculated from rest_from_date + rest days)",
-  "fitness_status": "Expected fitness status (e.g. 'Unfit for duty/classes during rest period; Fit to resume regular duties on [Day After rest_to_date YYYY-MM-DD]')",
-  "doctor_remarks": "Advice on physical activity, rest, contagious isolation if relevant, or duty restrictions",
-  "full_certificate": "A formal, ready-to-print official Medical Certificate document with certificate heading, patient details, certified diagnosis, bed rest period, fit-to-resume declaration, and signature line",
+  "rest_to_date": "End date calculated only from a doctor-stated rest duration (YYYY-MM-DD), or 'Not specified — doctor review required'",
+  "fitness_status": "Return-to-duty status/date based only on a doctor-stated rest duration, or 'Not specified — doctor review required'",
+  "doctor_remarks": "Doctor-stated advice or restrictions, or 'Not specified — doctor review required'",
+  "full_certificate": "A draft medical certificate for doctor review; do not present as ready to issue if diagnosis or rest duration is missing",
   "what_patient_said": "Complaints justifying medical leave",
-  "what_was_observed": "Clinical verification of sickness",
-  "likely_diagnosis": "Certified illness diagnosis",
+  "what_was_observed": "Findings explicitly documented in the transcript, or 'Not documented in transcript'",
+  "likely_diagnosis": "Diagnosis documented in the transcript, or 'Not established — doctor review required'",
   "treatment_plan": "Medical rest and treatment plan",
   "medications": "Prescribed medications for recovery",
   "quick_summary": "Summary of medical sickness certificate and rest advised"
@@ -949,15 +953,17 @@ RULES:
 - Write in clear, professional plain English. Avoid unnecessary jargon.
 - Short sentences. Easy to read at a glance.
 - Return ONLY a valid JSON object. No markdown formatting, no backticks, no text before or after the JSON.
-- Never leave any field empty.
+- Do not invent details to fill a field. If information is absent from the transcript, state "Not documented in transcript" or "Not specified" as appropriate.
+- Report only examinations, measurements, and findings explicitly documented in the transcript. Do not describe what would normally be checked as if it was observed; put missing clinical topics in suggested_questions instead.
+- Clearly label any diagnosis or interpretation as a possibility when the transcript does not establish it.
 
 Return this exact JSON structure:
 {
   "templateType": "soap",
   "what_patient_said": "2-3 simple sentences: what the patient complained about and their main symptoms.",
-  "what_was_observed": "What the doctor noted during the visit. If not in transcript, mention what would normally be checked.",
-  "likely_diagnosis": "Simple 1-2 sentence explanation of what is likely going on with the patient.",
-  "treatment_plan": "Step-by-step plan: medicines, dosage, lifestyle advice, rest, diet.",
+  "what_was_observed": "Only findings explicitly documented in the transcript, or 'Not documented in transcript'.",
+  "likely_diagnosis": "Diagnosis documented in the transcript, or a clearly qualified possibility based on the documented information; otherwise 'Not established from transcript'.",
+  "treatment_plan": "Plan explicitly stated in the transcript; do not add medicines, dosage, or treatment not stated.",
   "medications": "List of prescribed medicines with dose and frequency. If none, write 'None prescribed yet'.",
   "follow_up": "When the patient should return and what to check at that visit.",
   "warning_signs": [
