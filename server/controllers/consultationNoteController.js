@@ -564,9 +564,11 @@ export const transcribeAudio = async (req, res) => {
             content: `You are an expert clinical medical scribe.
 Below is a JSON array of chronological dialogue turns transcribed from a doctor-patient consultation.
 The speaker labels ("Doctor" or "Patient") from audio alone may be swapped or wrong.
-Assign the TRUE clinical role ("Doctor" or "Patient") to every turn based on clinical meaning:
+Reassess each turn using its clinical meaning and the surrounding conversation, and assign the best-supported role ("Doctor" or "Patient"):
 - DOCTOR: Asks medical/intake questions (e.g. "What problem are you having today?", "How long have you had this?"), examines, diagnoses, gives medical advice, prescribes medicines/dosages, or confirms treatment instructions.
 - PATIENT: Describes symptoms/complaints (e.g. "My knees hurt when I walk..."), answers questions about their health/history, asks questions about their own medication/treatment.
+
+These are general cues, not fixed rules. Do not classify a turn from a phrase alone: short replies such as "yes", "sure", or "okay", questions, and medication statements can come from either speaker. Use the neighboring turns and who is asking, answering, examining, or giving/receiving care. If the role remains uncertain, choose the role best supported by the conversation and do not invent clinical context.
 
 CRITICAL RULES:
 1. Keep every turn's exact "text" word-for-word in the exact same order (do NOT merge, drop, or rewrite text).
@@ -615,15 +617,17 @@ CRITICAL RULES:
             content: `You are an expert AI clinical medical scribe.
 Your task is to analyze this raw medical consultation dialogue between a Doctor and a Patient and separate it into chronological alternating speaker dialogue turns.
 
+Use the full conversational context to identify roles. The examples below are general cues, not fixed rules: a short reply (such as "yes", "sure", or "okay"), a question, or a medication statement may come from either speaker. Do not classify a turn from its wording alone; consider neighboring turns and who is asking, answering, examining, or giving/receiving care. If a role is still uncertain, choose the role best supported by the conversation without inventing context.
+
 CLINICAL ROLE IDENTIFICATION PRINCIPLES:
 1. DOCTOR:
    - Inquiries & Medical Questions: e.g. "How are you managing your medicines?", "What brings you in today?", "How long have you had this cough?"
-   - Clinical Directives, Answers to dosing questions & Prescriptions: e.g. "Take it for seven days continuous.", "Take this tablet twice daily after meals.", "Yeah, sure." (confirming patient statement)
+   - Clinical Directives, examination, and treatment instructions: e.g. "Let me check your blood pressure.", "Take this tablet twice daily after meals."
 
 2. PATIENT:
    - Symptoms & Complaints: e.g. "Hello, I have a fever.", "My knees have been painful while walking."
    - Questions to the Doctor: e.g. "Do I need to take paracetamol for how many days?"
-   - Answers & Confirmations to Doctor: e.g. "I am taking it for 7 days.", "For sure."
+   - Answers & Confirmations to Doctor: e.g. "I have been taking it for 7 days." (when answering a question about their own medication)
 
 CRITICAL RULES:
 1. Split alternating turns cleanly whenever a question is asked and answered, or when the topic shifts between Doctor and Patient.
@@ -711,6 +715,8 @@ export const formatDialogue = async (req, res) => {
         content: `You are an expert AI clinical medical scribe.
 Your task is to analyze this medical consultation dialogue between a Doctor and a Patient${patient?.name ? ` (Patient: ${patient.name})` : ""} and separate it into chronological alternating speaker dialogue turns.
 
+Use the full conversational context to identify roles. The examples below are general cues, not fixed rules: a short reply, question, or medication statement may come from either speaker. Do not classify a turn from its wording alone; consider neighboring turns and who is asking, answering, examining, or giving/receiving care. If a role is still uncertain, choose the role best supported by the conversation without inventing context.
+
 CLINICAL ROLE IDENTIFICATION PRINCIPLES:
 1. DOCTOR:
    - Inquiries & Medical Questions: e.g. "How are you managing your medicines?", "What brings you in today?", "How long have you had this cough?"
@@ -727,7 +733,7 @@ CRITICAL RULES:
 1. Split alternating turns cleanly. For example:
    Doctor: "How are you managing your medicines?"
    Patient: "I take several medicines and sometimes forget which one comes first."
-   Doctor: "For this sample conversation, keep a written medicine schedule and take each prescribed medicine at its instructed time."
+   Doctor: "Keep a written medicine schedule and take each prescribed medicine at its instructed time."
    Patient: "I am also taking Amlodipine and Metformin prescribed by my doctors."
 2. NEVER combine doctor directives and patient answers into a single card.
 3. Preserve 100% of all spoken words, drug names (e.g. Amlodipine, Metformin), and instructions.
